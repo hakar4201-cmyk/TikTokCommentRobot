@@ -1,4 +1,3 @@
-
 package com.tiktokcomment.robot
 
 import android.app.Activity
