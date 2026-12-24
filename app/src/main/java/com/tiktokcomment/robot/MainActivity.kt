@@ -1,3 +1,4 @@
+
 package com.tiktokcomment.robot
 
 import android.app.Activity
@@ -8,7 +9,6 @@ import android.content.Context
 import android.content.ClipboardManager
 import android.content.ClipData
 import android.widget.*
-import android.view.ViewGroup
 
 class MainActivity : Activity() {
 
@@ -19,14 +19,18 @@ class MainActivity : Activity() {
     private var comments = listOf<String>()
     private var index = 0
     private var randomMode = true
+    private var selectedFolder = 1
 
     private lateinit var seconds: EditText
     private lateinit var random: CheckBox
     private lateinit var status: TextView
+    private lateinit var root: LinearLayout
 
-    private val prefs by lazy {
-        getSharedPreferences("comments", Context.MODE_PRIVATE)
-    }
+    private fun prefs() =
+        getSharedPreferences(
+            if (selectedFolder == 1) "comments" else "comments_$selectedFolder",
+            Context.MODE_PRIVATE
+        )
 
     private val task = object : Runnable {
         override fun run() {
@@ -37,9 +41,10 @@ class MainActivity : Activity() {
             clipboard.setPrimaryClip(ClipData.newPlainText("Comment", comment))
 
             status.text = "Copied: $comment"
+
             Toast.makeText(
                 this@MainActivity,
-                "کۆمێنت ئامادەیە؛ لە TikTok دایبنێ و بنێرە",
+                "کۆمێنت ئامادەیە",
                 Toast.LENGTH_SHORT
             ).show()
 
@@ -47,9 +52,7 @@ class MainActivity : Activity() {
 
             if (index >= comments.size) {
                 index = 0
-                if (randomMode) {
-                    comments = comments.shuffled()
-                }
+                if (randomMode) comments = comments.shuffled()
             }
 
             handler.postDelayed(this, interval * 1000L)
@@ -58,21 +61,65 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        showFolders()
+    }
 
-        val root = LinearLayout(this).apply {
+    private fun prepareRoot() {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 24)
         }
+    }
+
+    private fun showFolders() {
+        running = false
+        handler.removeCallbacks(task)
+        prepareRoot()
 
         root.addView(TextView(this).apply {
             text = "TikTok Comment Robot"
             textSize = 25f
+            setPadding(0, 20, 0, 30)
+        })
+
+        repeat(3) { i ->
+            root.addView(Button(this).apply {
+                text = "فۆڵدەری ${i + 1}"
+                textSize = 20f
+                setOnClickListener {
+                    selectedFolder = i + 1
+                    showComments()
+                }
+            })
+        }
+
+        setContentView(ScrollView(this).apply {
+            addView(root)
+        })
+    }
+
+    private fun showComments() {
+        inputs.clear()
+        prepareRoot()
+
+        root.addView(Button(this).apply {
+            text = "← گەڕانەوە بۆ فۆڵدەرەکان"
+            setOnClickListener {
+                saveData()
+                showFolders()
+            }
+        })
+
+        root.addView(TextView(this).apply {
+            text = "فۆڵدەری $selectedFolder"
+            textSize = 24f
+            setPadding(0, 20, 0, 20)
         })
 
         repeat(10) { i ->
             val input = EditText(this).apply {
                 hint = "Comment ${i + 1}"
-                setText(prefs.getString("comment$i", ""))
+                setText(prefs().getString("comment$i", ""))
                 textSize = 17f
             }
             inputs.add(input)
@@ -82,19 +129,20 @@ class MainActivity : Activity() {
         seconds = EditText(this).apply {
             hint = "Seconds between comments"
             inputType = 2
-            setText(prefs.getString("seconds", "5"))
+            setText(prefs().getString("seconds", "5"))
         }
         root.addView(seconds)
 
         random = CheckBox(this).apply {
             text = "Random order"
-            isChecked = prefs.getBoolean("random", true)
+            isChecked = prefs().getBoolean("random", true)
         }
         root.addView(random)
 
         status = TextView(this).apply {
             text = "Ready"
             textSize = 16f
+            setPadding(0, 15, 0, 15)
         }
         root.addView(status)
 
@@ -114,7 +162,9 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
 
-                interval = seconds.text.toString().toIntOrNull()?.coerceAtLeast(1) ?: 5
+                interval = seconds.text.toString()
+                    .toIntOrNull()?.coerceAtLeast(1) ?: 5
+
                 randomMode = random.isChecked
 
                 if (randomMode) comments = comments.shuffled()
@@ -142,7 +192,9 @@ class MainActivity : Activity() {
     }
 
     private fun saveData() {
-        prefs.edit().apply {
+        if (!::seconds.isInitialized || !::random.isInitialized) return
+
+        prefs().edit().apply {
             inputs.forEachIndexed { i, input ->
                 putString("comment$i", input.text.toString())
             }
@@ -153,7 +205,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        saveData()
+        if (inputs.isNotEmpty()) saveData()
         super.onPause()
     }
 
