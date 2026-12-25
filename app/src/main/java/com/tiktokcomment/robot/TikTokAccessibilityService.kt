@@ -2,16 +2,36 @@
 package com.tiktokcomment.robot
 
 import android.accessibilityservice.AccessibilityService
-import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.Bundle
 
 class TikTokAccessibilityService : AccessibilityService() {
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null) return
+    private val handler = Handler(Looper.getMainLooper())
+    private var lastInserted = ""
+
+    private val checker = object : Runnable {
+        override fun run() {
+            insertComment()
+            handler.postDelayed(this, 500)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        handler.post(checker)
+    }
+
+    private fun insertComment() {
+        val root = rootInActiveWindow ?: return
+
+        if (root.packageName?.toString() != "com.zhiliaoapp.musically") {
+            return
+        }
 
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE)
                 as ClipboardManager
@@ -21,27 +41,29 @@ class TikTokAccessibilityService : AccessibilityService() {
         val clip = clipboard.primaryClip ?: return
         if (clip.itemCount == 0) return
 
-        val comment = clip.getItemAt(0).coerceToText(this).toString()
-        if (comment.isBlank()) return
+        val comment = clip.getItemAt(0)
+            .coerceToText(this).toString()
 
-        val root = rootInActiveWindow ?: return
-        val editText = findCommentField(root) ?: return
+        if (comment.isBlank() || comment == lastInserted) return
 
-        if (editText.text?.toString() == comment) return
+        val field = findCommentField(root) ?: return
 
-        editText.performAction(
-            AccessibilityNodeInfo.ACTION_FOCUS
-        )
+        val args = Bundle().apply {
+            putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                comment
+            )
+        }
 
-        editText.performAction(
-            AccessibilityNodeInfo.ACTION_SET_TEXT,
-            android.os.Bundle().apply {
-                putCharSequence(
-                    AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                    comment
-                )
-            }
-        )
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+
+        if (field.performAction(
+                AccessibilityNodeInfo.ACTION_SET_TEXT,
+                args
+            )
+        ) {
+            lastInserted = comment
+        }
     }
 
     private fun findCommentField(
@@ -59,5 +81,14 @@ class TikTokAccessibilityService : AccessibilityService() {
         return null
     }
 
-    override fun onInterrupt() {}
+    override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {}
+
+    override fun onInterrupt() {
+        handler.removeCallbacks(checker)
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(checker)
+        super.onDestroy()
+    }
 }
